@@ -200,6 +200,10 @@ if ( ! function_exists( 'fw_tpl_lib_install' ) ) :
 		$check = fw_tpl_lib__validate_envelope( $envelope, $tpl['kind'] );
 		if ( is_wp_error( $check ) ) { return $check; }
 
+		// Pictures that ship with the template (values "assets/<file>") go into the Media Library.
+		$assets = fw_tpl_lib__import_assets( $envelope, $catalog['base_url'] . $slug . '/', $tpl['title'] );
+		if ( is_wp_error( $assets ) ) { return $assets; }
+
 		$root = fw_tpl_lib_install_dir();
 		if ( ! wp_mkdir_p( $root ) ) {
 			return new WP_Error( 'mkdir_failed', __( 'Could not create the templates folder.', 'fw' ) );
@@ -261,6 +265,92 @@ endif;
 /* -----------------------------------------------------------------------------
  * Internal helpers
  * -------------------------------------------------------------------------- */
+
+if ( ! function_exists( 'fw_tpl_lib__import_assets' ) ) :
+	/**
+	 * A template's own pictures. In the template, a picture is the relative path "assets/<file>" (an image option's
+	 * url, or any string such as a background). On install each file is downloaded from beside the template and added
+	 * to the Media Library once (the same file installed again, by this or another template, reuses its attachment),
+	 * and the template is rewritten to the attachment: url → its address, and attachment_id beside it when the
+	 * option has one. So a starter page arrives with its photos, on the site's own server, replaceable in the
+	 * Media Library like any other.
+	 *
+	 * @param array  $envelope The export envelope (its `json` is rewritten in place).
+	 * @param string $base     URL of the template's folder (…/templates/<slug>/).
+	 * @param string $title    Template title, for the attachments' descriptions.
+	 * @return int|WP_Error    How many pictures were imported or reused.
+	 */
+	function fw_tpl_lib__import_assets( array &$envelope, $base, $title ) {
+		$tree = json_decode( (string) $envelope['json'], true );
+		if ( ! is_array( $tree ) ) { return 0; }
+
+		$paths = array();
+		$find  = function ( $v ) use ( &$find, &$paths ) {
+			if ( is_string( $v ) ) {
+				if ( preg_match( '#^assets/[A-Za-z0-9._-]+\.(jpe?g|png|webp|gif|svg|avif)$#i', $v ) ) { $paths[ $v ] = true; }
+				return;
+			}
+			if ( is_array( $v ) ) { foreach ( $v as $x ) { $find( $x ); } }
+		};
+		$find( $tree );
+		if ( ! $paths ) { return 0; }
+
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/media.php';
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+
+		$map = array(); // "assets/x.webp" => array( id, url )
+		foreach ( array_keys( $paths ) as $rel ) {
+			$src = $base . $rel;
+			// Already in the Media Library from an earlier install?
+			$found = get_posts( array(
+				'post_type'      => 'attachment',
+				'post_status'    => 'inherit',
+				'posts_per_page' => 1,
+				'fields'         => 'ids',
+				'meta_key'       => '_fw_tpl_lib_source',
+				'meta_value'     => $src,
+			) );
+			if ( $found ) {
+				$map[ $rel ] = array( (int) $found[0], wp_get_attachment_url( $found[0] ) );
+				continue;
+			}
+			$tmp = download_url( $src, 30 );
+			if ( is_wp_error( $tmp ) ) {
+				return new WP_Error( 'asset_download', sprintf( __( 'Could not download the template picture %s.', 'fw' ), basename( $rel ) ) );
+			}
+			// A readable title from the file name ("cafe-hero.webp" → "Cafe hero"), the template in the description,
+			// and the alt text the template gives for it (envelope "assets": { "<file>": { "alt": "…" } }).
+			$file  = basename( $rel );
+			$label = ucfirst( trim( preg_replace( '/[-_]+/', ' ', preg_replace( '/\.[^.]+$/', '', $file ) ) ) );
+			$id    = media_handle_sideload( array( 'name' => $file, 'tmp_name' => $tmp ), 0, $label, array(
+				'post_title'   => $label,
+				'post_content' => sprintf( __( 'From the %s template.', 'fw' ), $title ),
+			) );
+			if ( is_wp_error( $id ) ) {
+				@unlink( $tmp );
+				return $id;
+			}
+			update_post_meta( $id, '_fw_tpl_lib_source', $src );
+			$alt = isset( $envelope['assets'][ $file ]['alt'] ) ? sanitize_text_field( (string) $envelope['assets'][ $file ]['alt'] ) : '';
+			if ( $alt !== '' ) { update_post_meta( $id, '_wp_attachment_image_alt', $alt ); }
+			$map[ $rel ] = array( (int) $id, wp_get_attachment_url( $id ) );
+		}
+
+		$swap = function ( $v ) use ( &$swap, $map ) {
+			if ( is_string( $v ) ) { return isset( $map[ $v ] ) ? $map[ $v ][1] : $v; }
+			if ( ! is_array( $v ) ) { return $v; }
+			// An image option: { attachment_id, url } gets the attachment's id too.
+			if ( isset( $v['url'] ) && is_string( $v['url'] ) && isset( $map[ $v['url'] ] ) && array_key_exists( 'attachment_id', $v ) ) {
+				$v['attachment_id'] = (string) $map[ $v['url'] ][0];
+			}
+			foreach ( $v as $k => $x ) { $v[ $k ] = $swap( $x ); }
+			return $v;
+		};
+		$envelope['json'] = wp_json_encode( $swap( $tree ) );
+		return count( $map );
+	}
+endif;
 
 if ( ! function_exists( 'fw_tpl_lib__validate_envelope' ) ) :
 	/**
