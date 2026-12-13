@@ -2,6 +2,15 @@
 	die( 'Forbidden' );
 }
 
+/**
+ * Changelog
+ * ----
+ * 1.1.9 - Starter Sites: Import / Export. A whole site (pages, look, header and footer,
+ *         menus, forms, photos) as one data-only .zip, under Template Library. Import
+ *         previews the package, never overwrites a page, can start a new site from it,
+ *         and can be undone. AI abilities: starter-site-export, -import, -undo.
+ */
+
 $manifest = [];
 
 $manifest['name']        = __( 'Template Library', 'fw' );
@@ -11,7 +20,7 @@ $manifest['description'] = __(
 	'fw'
 );
 
-$manifest['version']    = '1.1.8';
+$manifest['version']    = '1.1.10';
 $manifest['display']     = true;
 $manifest['standalone']  = true;
 $manifest['thumbnail']   = 'thumbnail.svg';

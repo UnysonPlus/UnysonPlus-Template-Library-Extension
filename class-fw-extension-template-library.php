@@ -45,7 +45,14 @@ class FW_Extension_Template_Library extends FW_Extension {
 		// unconditionally like the installer/predefined-templates includes.
 		require_once dirname( __FILE__ ) . '/includes/builder-panel.php';
 
+		// Starter Sites: a whole site (pages, look, menus, photos) as one .zip, in and out.
+		require_once dirname( __FILE__ ) . '/includes/class-fw-template-library-package.php';
+		require_once dirname( __FILE__ ) . '/includes/class-fw-template-library-export.php';
+		require_once dirname( __FILE__ ) . '/includes/class-fw-template-library-import.php';
+		require_once dirname( __FILE__ ) . '/includes/ai-abilities.php';
+
 		if ( is_admin() ) {
+			require_once dirname( __FILE__ ) . '/includes/class-fw-template-library-starter-page.php';
 			require_once dirname( __FILE__ ) . '/includes/class-fw-template-library-settings-page.php';
 			$this->settings_page = new FW_Template_Library_Settings_Page( $this );
 		}

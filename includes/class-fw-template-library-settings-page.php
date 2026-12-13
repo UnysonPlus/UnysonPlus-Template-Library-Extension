@@ -23,8 +23,12 @@ class FW_Template_Library_Settings_Page {
 	/** @var string|null */
 	private $hook_suffix = null;
 
+	/** @var FW_Template_Library_Starter_Page */
+	private $starter;
+
 	public function __construct( FW_Extension_Template_Library $extension ) {
 		$this->extension = $extension;
+		$this->starter   = new FW_Template_Library_Starter_Page( $extension );
 
 		// Late priority so the parent (Extensions) menu is already registered.
 		add_action( 'admin_menu', array( $this, '_action_admin_menu' ), 100 );
@@ -33,6 +37,11 @@ class FW_Template_Library_Settings_Page {
 
 	public static function get_page_url() {
 		return admin_url( 'admin.php?page=' . self::PAGE_SLUG );
+	}
+
+	/** Which tab is open. */
+	private static function tab() {
+		return isset( $_GET['tab'] ) && 'starter-sites' === $_GET['tab'] ? 'starter-sites' : 'templates'; // phpcs:ignore WordPress.Security.NonceVerification
 	}
 
 	/**
@@ -58,6 +67,11 @@ class FW_Template_Library_Settings_Page {
 	 */
 	public function _action_enqueue( $hook ) {
 		if ( $hook !== $this->hook_suffix ) {
+			return;
+		}
+
+		if ( 'starter-sites' === self::tab() ) {
+			$this->starter->enqueue();
 			return;
 		}
 
@@ -91,6 +105,17 @@ class FW_Template_Library_Settings_Page {
 		?>
 		<div class="wrap upw-tpl">
 			<h1><?php esc_html_e( 'Template Library', 'fw' ); ?></h1>
+			<nav class="nav-tab-wrapper" aria-label="<?php esc_attr_e( 'Template Library', 'fw' ); ?>">
+				<a class="nav-tab<?php echo 'templates' === self::tab() ? ' nav-tab-active' : ''; ?>" href="<?php echo esc_url( self::get_page_url() ); ?>"><?php esc_html_e( 'Templates', 'fw' ); ?></a>
+				<a class="nav-tab<?php echo 'starter-sites' === self::tab() ? ' nav-tab-active' : ''; ?>" href="<?php echo esc_url( FW_Template_Library_Starter_Page::url() ); ?>"><?php esc_html_e( 'Starter Sites: Import / Export', 'fw' ); ?></a>
+			</nav>
+			<?php
+			if ( 'starter-sites' === self::tab() ) {
+				$this->starter->render();
+				echo '</div>';
+				return;
+			}
+			?>
 			<p class="description">
 				<?php esc_html_e( 'Browse premade page-builder templates and install the ones you want. Installed templates appear in the page builder under Templates — click to drop one onto your page. Downloaded templates live in your uploads folder, so the plugin stays lean.', 'fw' ); ?>
 			</p>
