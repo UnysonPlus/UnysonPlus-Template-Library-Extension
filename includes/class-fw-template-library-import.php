@@ -828,10 +828,10 @@ class FW_Template_Library_Import {
 			$this->job['record']['settings'][ $k ] = array( $done ? $done[0] : $now[ $k ], '' );
 		}
 		if ( $in ) {
+			self::refresh_look(); // first: it can fill in the logo / site icon, and undo compares against the result
 			foreach ( array_keys( $this->job['record']['settings'] ) as $k ) {
 				$this->job['record']['settings'][ $k ][1] = self::hash( fw_get_db_settings_option( $k ) );
 			}
-			self::refresh_look();
 		}
 		return true;
 	}
@@ -840,8 +840,34 @@ class FW_Template_Library_Import {
 		return md5( (string) wp_json_encode( $v ) );
 	}
 
+	/**
+	 * Settings written here skip the Theme Settings form, and with it the theme's sync of the logo and favicon into
+	 * WordPress's own Custom Logo and Site Icon (which only loads in wp-admin). Without this an imported favicon never
+	 * becomes the browser-tab icon. An id that no longer exists (after an undo) is cleared rather than left dangling.
+	 */
+	private static function sync_identity() {
+		$hl  = (array) fw_get_db_settings_option( 'header_logo' );
+		$id  = function ( $v ) {
+			$v = is_array( $v ) ? (int) ( $v['attachment_id'] ?? ( $v['id'] ?? 0 ) ) : 0;
+			return ( $v && wp_get_attachment_url( $v ) ) ? $v : 0;
+		};
+		$fav  = $id( $hl['favicon'] ?? null );
+		$logo = 'simple' === ( $hl['logo_type']['logo_type'] ?? '' ) ? $id( $hl['logo_type']['simple']['image'] ?? null ) : 0;
+		if ( $fav ) {
+			update_option( 'site_icon', $fav );
+		} elseif ( get_option( 'site_icon' ) && ! wp_get_attachment_url( (int) get_option( 'site_icon' ) ) ) {
+			update_option( 'site_icon', 0 );
+		}
+		if ( $logo ) {
+			set_theme_mod( 'custom_logo', $logo );
+		} elseif ( get_theme_mod( 'custom_logo' ) && ! wp_get_attachment_url( (int) get_theme_mod( 'custom_logo' ) ) ) {
+			remove_theme_mod( 'custom_logo' );
+		}
+	}
+
 	/** Rebuild what is made from Theme Settings. */
 	private static function refresh_look() {
+		self::sync_identity();
 		if ( function_exists( '_action_theme_process_google_fonts' ) ) {
 			_action_theme_process_google_fonts();
 		}
