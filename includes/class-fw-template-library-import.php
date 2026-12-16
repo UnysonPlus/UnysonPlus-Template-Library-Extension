@@ -161,19 +161,31 @@ class FW_Template_Library_Import {
 
 	private static function work( $id, $path, $choices, $seconds ) {
 		$stop = microtime( true ) + $seconds;
-		$job  = get_option( self::JOB . $id );
 		$pk   = FW_Template_Library_Package::open( $path );
 		if ( is_wp_error( $pk ) ) {
 			return $pk;
 		}
+		try {
+			$out = self::advance( $id, $pk, $choices, $stop );
+		} finally {
+			$pk->close();
+		}
+		if ( ! is_wp_error( $out ) && $out['done'] ) {
+			delete_option( self::JOB . $id );
+			wp_delete_file( $path ); // after close(): Windows cannot delete an open file
+		}
+		return $out;
+	}
+
+	/** Run steps until $stop. The package stays open throughout: the closing summary reads it too. */
+	private static function advance( $id, $pk, $choices, $stop ) {
+		$job = get_option( self::JOB . $id );
 		if ( ! is_array( $job ) ) {
 			if ( null === $choices ) {
-				$pk->close();
 				return new WP_Error( 'upk_job', __( 'That import is already finished.', 'fw' ) );
 			}
 			$job = self::start( $id, $pk, $choices );
 			if ( is_wp_error( $job ) ) {
-				$pk->close();
 				return $job;
 			}
 		}
@@ -189,8 +201,6 @@ class FW_Template_Library_Import {
 				}
 				$result = $self->{ 'step_' . $step }( $stop );
 				if ( is_wp_error( $result ) ) {
-					$self->save();
-					$pk->close();
 					return $result;
 				}
 				if ( $result ) {
@@ -204,7 +214,6 @@ class FW_Template_Library_Import {
 		} finally {
 			$self->save();
 		}
-		$pk->close();
 
 		$out = array(
 			'done'    => $done,
@@ -213,8 +222,6 @@ class FW_Template_Library_Import {
 		);
 		if ( $done ) {
 			$out['result'] = $self->result();
-			delete_option( self::JOB . $id );
-			wp_delete_file( $path );
 		}
 		return $out;
 	}
