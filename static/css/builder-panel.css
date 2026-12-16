@@ -181,6 +181,8 @@
 	flex: 0 0 auto; font-size: 10.5px; text-transform: uppercase; letter-spacing: .04em;
 	color: #646970; background: #f0f0f1; border-radius: 3px; padding: 2px 6px;
 }
+.upw-tplp__badges { flex: 0 0 auto; display: inline-flex; gap: 4px; }
+.upw-tplp__kindbadge--global { color: #6d28d9; background: #f3e8ff; } /* violet = synced, as on the canvas */
 .upw-tplp__cat-tag { font-size: 11.5px; color: var(--fw-accent, #2271b1); font-weight: 500; }
 .upw-tplp__desc { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: #646970; }
 

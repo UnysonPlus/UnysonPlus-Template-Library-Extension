@@ -66,6 +66,46 @@ if ( ! function_exists( 'fw_tpl_lib_user_templates' ) ) :
 	}
 endif;
 
+if ( ! function_exists( 'fw_tpl_lib_global_templates' ) ) :
+	/**
+	 * The site's Global Templates: published snippets saved with "Save as Global Template".
+	 * Inserting one places a synced reference, never a copy.
+	 *
+	 * @return array list of { id, title, kind, global, width, edit }
+	 */
+	function fw_tpl_lib_global_templates() {
+		if ( ! fw_ext( 'snippets' ) ) {
+			return array();
+		}
+
+		$out = array();
+
+		foreach ( get_posts( array(
+			'post_type'        => 'snippet',
+			'post_status'      => 'publish',
+			'numberposts'      => -1,
+			'orderby'          => 'title',
+			'order'            => 'ASC',
+			'suppress_filters' => false,
+			'meta_query'       => array(
+				array( 'key' => '_fw_global_kind', 'value' => array( 'section', 'column' ), 'compare' => 'IN' ),
+			),
+		) ) as $snippet ) {
+			$width = (string) get_post_meta( $snippet->ID, '_fw_global_column_width', true );
+			$out[] = array(
+				'id'     => (string) $snippet->ID,
+				'title'  => $snippet->post_title !== '' ? $snippet->post_title : ( '#' . $snippet->ID ),
+				'kind'   => (string) get_post_meta( $snippet->ID, '_fw_global_kind', true ),
+				'global' => true,
+				'width'  => $width !== '' ? $width : '1_1',
+				'edit'   => (string) get_edit_post_link( $snippet->ID, 'raw' ),
+			);
+		}
+
+		return $out;
+	}
+endif;
+
 if ( ! function_exists( 'fw_tpl_lib_builder_payload' ) ) :
 	/**
 	 * The full data the in-builder panel renders: library items (with the builder
@@ -89,7 +129,7 @@ if ( ! function_exists( 'fw_tpl_lib_builder_payload' ) ) :
 
 		return array(
 			'library'       => array_values( $items ),
-			'userTemplates' => fw_tpl_lib_user_templates(),
+			'userTemplates' => array_merge( fw_tpl_lib_global_templates(), fw_tpl_lib_user_templates() ),
 			'categories'    => fw_tpl_lib_installer_categories( $items ),
 			'catalogOk'     => ! empty( $catalog['templates'] ),
 		);
@@ -147,6 +187,8 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
 		'dataNonce'  => wp_create_nonce( 'fw_tpl_lib_builder' ),
 		'manageNonce'=> wp_create_nonce( 'fw_tpl_lib_manage' ), // reuse admin installer's install action
 		'canInstall' => current_user_can( 'manage_options' ),
+		'globalNonce'     => wp_create_nonce( 'fw_global_template_delete' ), // Snippets' own "move to Trash" action
+		'canDeleteGlobal' => current_user_can( 'edit_pages' ),
 		'i18n'       => array(
 			'title'            => __( 'Template Library', 'fw' ),
 			'tab'              => __( 'Templates', 'fw' ),
@@ -175,6 +217,10 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
 			'catalogUnavailable' => __( 'The template catalog is unreachable right now. Bundled and installed templates still work.', 'fw' ),
 			'needAdmin'        => __( 'Ask an administrator to install this template.', 'fw' ),
 			'close'            => __( 'Close', 'fw' ),
+			'global'           => __( 'Global', 'fw' ),
+			'globalDesc'       => __( 'Synced: edit it once and every page that uses it changes.', 'fw' ),
+			'edit'             => __( 'Edit', 'fw' ),
+			'confirmTrash'     => __( 'Move this Global Template to Trash? Pages that use it stop showing it until you restore it.', 'fw' ),
 			'delete'           => __( 'Delete', 'fw' ),
 			'export'           => __( 'Export', 'fw' ),
 			'import'           => __( 'Import template…', 'fw' ),

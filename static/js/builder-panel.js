@@ -296,13 +296,20 @@
 
 	function mineCardHtml( t ) {
 		return '' +
-			'<div class="upw-tplp__card upw-tplp__card--mine" data-id="' + esc( t.id ) + '" data-kind="' + esc( t.kind ) + '">' +
+			'<div class="upw-tplp__card upw-tplp__card--mine" data-id="' + esc( t.id ) + '" data-kind="' + esc( t.kind ) + '"' + ( t.global ? ' data-global="1" data-width="' + esc( t.width ) + '"' : '' ) + '>' +
 				'<div class="upw-tplp__cbody">' +
-					'<div class="upw-tplp__crow"><span class="upw-tplp__ctitle">' + esc( t.title ) + '</span><span class="upw-tplp__kindbadge">' + esc( kindLabel( t.kind ) ) + '</span></div>' +
+					'<div class="upw-tplp__crow"><span class="upw-tplp__ctitle">' + esc( t.title ) + '</span>' +
+						'<span class="upw-tplp__badges">' +
+							( t.global ? '<span class="upw-tplp__kindbadge upw-tplp__kindbadge--global">' + esc( cfg.i18n.global ) + '</span>' : '' ) +
+							'<span class="upw-tplp__kindbadge">' + esc( kindLabel( t.kind ) ) + '</span>' +
+						'</span></div>' +
+					( t.global ? '<p class="upw-tplp__desc">' + esc( cfg.i18n.globalDesc ) + '</p>' : '' ) +
 					'<div class="upw-tplp__cactions">' +
 						'<button type="button" class="button button-primary button-small" data-act="mine-insert">' + esc( cfg.i18n.insert ) + '</button>' +
-						'<button type="button" class="button button-small" data-act="mine-export">' + esc( cfg.i18n.export ) + '</button>' +
-						'<button type="button" class="button-link upw-tplp__del" data-act="mine-delete">' + esc( cfg.i18n.delete ) + '</button>' +
+						( t.global
+							? ( t.edit ? '<a class="button button-small" href="' + esc( t.edit ) + '" target="_blank" rel="noopener">' + esc( cfg.i18n.edit ) + '</a>' : '' )
+							: '<button type="button" class="button button-small" data-act="mine-export">' + esc( cfg.i18n.export ) + '</button>' ) +
+						( t.global && ! cfg.canDeleteGlobal ? '' : '<button type="button" class="button-link upw-tplp__del" data-act="mine-delete">' + esc( cfg.i18n.delete ) + '</button>' ) +
 					'</div>' +
 				'</div>' +
 			'</div>';
@@ -372,9 +379,65 @@
 		} );
 	}
 
+	/* ---------- Global Templates (synced: a reference to a snippet, never a copy) ---------- */
+
+	function isGlobal( $card ) { return $card.attr( 'data-global' ) === '1'; }
+
+	function globalInsert( $card ) {
+		var id = String( $card.attr( 'data-id' ) ), root = state.builder.rootItems;
+
+		if ( state.replace ) {
+			if ( ! window.confirm( cfg.i18n.confirmReplace ) ) { return; }
+			root.reset( [] );
+		}
+
+		// The canvas shows the snippet's name from this map, printed when the editor loaded:
+		// a template saved since then is not in it yet.
+		( window.fwSnippetTitles = window.fwSnippetTitles || {} )[ id ] = $card.find( '.upw-tplp__ctitle' ).text();
+
+		if ( $card.attr( 'data-kind' ) === 'section' ) {
+			root.add( { type: 'global_section', atts: { snippet_id: id, unique_id: hex32() } } );
+		} else {
+			// A column at the root can't be dragged into a section later, so it goes into the last
+			// section, or into a new one: the same as the builder's own Templates menu.
+			var column = {
+				type: 'column',
+				width: $card.attr( 'data-width' ) || '1_1',
+				atts: { unique_id: hex32() },
+				_items: [ { type: 'simple', shortcode: 'snippet', atts: { id: id, source: { snippet: id }, unique_id: hex32() } } ]
+			};
+			var section = null;
+			root.each( function ( item ) { if ( item.get( 'type' ) === 'section' ) { section = item; } } );
+			if ( ! section ) {
+				var Section = state.builder.getRegisteredItemClassByType( 'section' );
+				if ( Section ) { section = new Section( {} ); root.add( section ); }
+			}
+			if ( section && section.get( '_items' ) ) { section.get( '_items' ).add( column ); } else { root.add( column ); }
+		}
+
+		close();
+		toast( cfg.i18n.inserted );
+	}
+
+	function globalDelete( $card ) {
+		if ( ! window.confirm( cfg.i18n.confirmTrash ) ) { return; }
+		var id = String( $card.attr( 'data-id' ) );
+		$.post( cfg.ajaxUrl, {
+			action: 'fw_global_template_delete',
+			_nonce: cfg.globalNonce,
+			snippet_id: id
+		} ).done( function ( res ) {
+			if ( res && res.success ) {
+				state.data.userTemplates = ( state.data.userTemplates || [] ).filter( function ( t ) { return ! ( t.global && t.id === id ); } );
+				renderBody();
+			} else { toast( cfg.i18n.genericError ); }
+		} ).fail( function () { toast( cfg.i18n.genericError ); } );
+	}
+
 	/* ---------- My Templates (reuse builder's own endpoints) ---------- */
 
 	function mineInsert( $card ) {
+		if ( isGlobal( $card ) ) { globalInsert( $card ); return; }
 		var id = $card.data( 'id' ), kind = $card.data( 'kind' );
 		$.post( cfg.ajaxUrl, {
 			action: 'fw_builder_templates_' + kind + '_load',
@@ -388,6 +451,7 @@
 	}
 
 	function mineDelete( $card ) {
+		if ( isGlobal( $card ) ) { globalDelete( $card ); return; }
 		if ( ! window.confirm( cfg.i18n.confirmDelete ) ) { return; }
 		var id = $card.data( 'id' ), kind = $card.data( 'kind' );
 		$.post( cfg.ajaxUrl, {
@@ -397,7 +461,7 @@
 		} ).done( function ( res ) {
 			if ( res && res.success ) {
 				state.data.userTemplates = ( state.data.userTemplates || [] ).filter( function ( t ) {
-					return ! ( t.id === id && t.kind === kind );
+					return t.global || ! ( t.id === id && t.kind === kind );
 				} );
 				renderBody();
 			} else { toast( cfg.i18n.genericError ); }

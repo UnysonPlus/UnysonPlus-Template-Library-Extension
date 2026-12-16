@@ -5,6 +5,13 @@
 /**
  * Changelog
  * ----
+ * 1.1.14 - Global Templates in the Templates tab. My Templates now lists the site's
+ *         Global Templates too (sections and columns saved with "Save as Global
+ *         Template"), marked Global. Insert places a synced reference, Edit opens the
+ *         template, and Delete moves it to Trash. Before, this panel replaced the
+ *         builder's own Templates menu but left them out, so they could not be
+ *         inserted while this extension was active.
+ *
  * 1.1.13 - In the page builder, templates are a tab of the Library window; My Templates is a filter
  *         in it. With a Page Builder older than 1.7.31 the panel keeps its own window.
  *
@@ -23,7 +30,7 @@ $manifest['description'] = __(
 	'fw'
 );
 
-$manifest['version']    = '1.1.13';
+$manifest['version']    = '1.1.14';
 $manifest['display']     = true;
 $manifest['standalone']  = true;
 $manifest['thumbnail']   = 'thumbnail.svg';
