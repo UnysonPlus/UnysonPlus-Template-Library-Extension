@@ -5,6 +5,9 @@
 /**
  * Changelog
  * ----
+ * 1.1.13 - In the page builder, templates are a tab of the Library window; My Templates is a filter
+ *         in it. With a Page Builder older than 1.7.31 the panel keeps its own window.
+ *
  * 1.1.9 - Starter Sites: Import / Export. A whole site (pages, look, header and footer,
  *         menus, forms, photos) as one data-only .zip, under Template Library. Import
  *         previews the package, never overwrites a page, can start a new site from it,
@@ -20,7 +23,7 @@ $manifest['description'] = __(
 	'fw'
 );
 
-$manifest['version']    = '1.1.12';
+$manifest['version']    = '1.1.13';
 $manifest['display']     = true;
 $manifest['standalone']  = true;
 $manifest['thumbnail']   = 'thumbnail.svg';

@@ -1,7 +1,9 @@
 /**
  * In-builder Template Library panel.
  *
- * Replaces the page-builder's plain "Templates" button with a rich panel:
+ * Replaces the page-builder's plain "Templates" button with the "Templates" tab of the
+ * builder's Library window (or, with a page builder that has no Library window, with a
+ * button and a window of its own):
  * thumbnails, search, category + kind filters, one-click Insert (append or
  * replace), inline Install for catalog templates, a thumbnail lightbox, and a
  * "My Templates" view for the user's own saved templates.
@@ -16,7 +18,7 @@
 
 	// Build marker — lets the console debugger confirm which build actually loaded
 	// (a stale cached file would leave this undefined or at an older value).
-	window.__UPW_TPL_PANEL_BUILD__ = '1.0.4';
+	window.__UPW_TPL_PANEL_BUILD__ = '1.1.0';
 
 	var cfg = window.upwTplPanel || null;
 	if ( ! cfg ) { return; }
@@ -33,6 +35,7 @@
 	};
 
 	var $overlay = null;   // built lazily on first open
+	var library = null;    // the builder's Library window, when we are a tab in it
 
 	/* ---------- helpers ---------- */
 
@@ -125,6 +128,18 @@
 
 	/* ---------- rendering ---------- */
 
+	/** The panel as a tab of the Library window, which has its own header, search box and close button. */
+	function buildTab( $pane ) {
+		$overlay = $(
+			'<div class="upw-tplp">' +
+				'<div class="upw-tplp__toolbar"></div>' +
+				'<div class="upw-tplp__body"></div>' +
+				'<div class="upw-tplp__light" hidden><img alt=""></div>' +
+			'</div>'
+		).appendTo( $pane );
+		bind();
+	}
+
 	function build() {
 		$overlay = $(
 			'<div class="upw-tplp-overlay" role="dialog" aria-modal="true">' +
@@ -152,9 +167,31 @@
 			state.tab = $( this ).data( 'tab' );
 			renderTabs(); renderToolbar(); renderBody();
 		} );
+		bind();
+
+		$( document ).on( 'keydown.upwTplp', function ( e ) {
+			if ( e.key === 'Escape' && $overlay && $overlay.is( ':visible' ) && ! closeLightbox() ) { close(); }
+		} );
+	}
+
+	/** Close the enlarged picture; true when one was open. */
+	function closeLightbox() {
+		var $light = $overlay.find( '.upw-tplp__light' ), was = ! $light.prop( 'hidden' );
+		$light.prop( 'hidden', true );
+		return was;
+	}
+
+	/** Everything that works the same in the tab and in the window. */
+	function bind() {
 		$overlay.on( 'input', '.upw-tplp__search', function () { state.term = ( $( this ).val() || '' ).toLowerCase().trim(); renderBody(); } );
 		$overlay.on( 'change', '.upw-tplp__cat', function () { state.cat = $( this ).val() || ''; renderBody(); } );
-		$overlay.on( 'click', '.upw-tplp__kind', function () { state.kind = $( this ).data( 'kind' ); renderToolbar(); renderBody(); } );
+		$overlay.on( 'click', '.upw-tplp__kind', function () {
+			// In the Library window "My Templates" sits in the same row as the kinds.
+			var kind = $( this ).data( 'kind' );
+			state.tab = kind === 'mine' ? 'mine' : 'library';
+			if ( kind !== 'mine' ) { state.kind = kind; }
+			renderToolbar(); renderBody();
+		} );
 		$overlay.on( 'change', '.upw-tplp__replace', function () { state.replace = $( this ).is( ':checked' ); } );
 
 		// card actions
@@ -175,14 +212,6 @@
 			$overlay.find( '.upw-tplp__light' ).prop( 'hidden', false );
 		} );
 		$overlay.on( 'click', '.upw-tplp__light', function () { $( this ).prop( 'hidden', true ); } );
-
-		$( document ).on( 'keydown.upwTplp', function ( e ) {
-			if ( e.key === 'Escape' && $overlay && $overlay.is( ':visible' ) ) {
-				if ( ! $overlay.find( '.upw-tplp__light' ).prop( 'hidden' ) ) {
-					$overlay.find( '.upw-tplp__light' ).prop( 'hidden', true );
-				} else { close(); }
-			}
-		} );
 	}
 
 	function renderTabs() {
@@ -202,28 +231,34 @@
 		$sel.html( html ).val( cur );
 	}
 
+	function kindsHtml() {
+		var active = state.tab === 'mine' ? 'mine' : state.kind;
+		var btn = function ( kind, label ) {
+			return '<button type="button" class="upw-tplp__kind' + ( active === kind ? ' is-active' : '' ) + '" data-kind="' + kind + '" aria-pressed="' + ( active === kind ) + '">' + esc( label ) + '</button>';
+		};
+		return '<div class="upw-tplp__kinds">' +
+			btn( 'all', cfg.i18n.all ) + btn( 'full', cfg.i18n.fulls ) + btn( 'section', cfg.i18n.sections ) + btn( 'column', cfg.i18n.columns ) +
+			( library ? '<span class="upw-tplp__sep" aria-hidden="true"></span>' + btn( 'mine', cfg.i18n.myTemplates ) : '' ) +
+		'</div>';
+	}
+
 	function renderToolbar() {
 		var $tb = $overlay.find( '.upw-tplp__toolbar' );
 		if ( state.tab === 'mine' ) {
 			$tb.html(
+				( library ? kindsHtml() : '' ) +
 				'<button type="button" class="button button-secondary" data-act="import">' + esc( cfg.i18n.import ) + '</button>' +
 				'<input type="file" class="upw-tplp__import-file" accept="application/json,.json" hidden>' +
 				'<label class="upw-tplp__replacewrap"><input type="checkbox" class="upw-tplp__replace"' + ( state.replace ? ' checked' : '' ) + '> ' + esc( cfg.i18n.replaceToggle ) + '</label>'
 			);
 			return;
 		}
-		var kinds = [
-			[ 'all', cfg.i18n.all ], [ 'full', cfg.i18n.fulls ],
-			[ 'section', cfg.i18n.sections ], [ 'column', cfg.i18n.columns ]
-		];
-		var kindBtns = kinds.map( function ( k ) {
-			return '<button type="button" class="upw-tplp__kind' + ( state.kind === k[0] ? ' is-active' : '' ) + '" data-kind="' + k[0] + '">' + esc( k[1] ) + '</button>';
-		} ).join( '' );
 
 		$tb.html(
-			'<input type="search" class="upw-tplp__search" placeholder="' + esc( cfg.i18n.searchPlaceholder ) + '" value="' + esc( state.term ) + '">' +
-			'<select class="upw-tplp__cat"></select>' +
-			'<div class="upw-tplp__kinds">' + kindBtns + '</div>' +
+			( library
+				? kindsHtml() + '<select class="upw-tplp__cat" aria-label="' + esc( cfg.i18n.allCategories ) + '"></select>'
+				: '<input type="search" class="upw-tplp__search" placeholder="' + esc( cfg.i18n.searchPlaceholder ) + '" value="' + esc( state.term ) + '">' +
+					'<select class="upw-tplp__cat"></select>' + kindsHtml() ) +
 			'<label class="upw-tplp__replacewrap"><input type="checkbox" class="upw-tplp__replace"' + ( state.replace ? ' checked' : '' ) + '> ' + esc( cfg.i18n.replaceToggle ) + '</label>'
 		);
 		renderCategories();
@@ -296,10 +331,11 @@
 		if ( ! state.data ) { $body.empty(); return; }
 
 		if ( state.tab === 'mine' ) {
-			var mine = state.data.userTemplates || [];
+			var all = state.data.userTemplates || [];
+			var mine = ( library && state.term ) ? all.filter( function ( t ) { return String( t.title ).toLowerCase().indexOf( state.term ) !== -1; } ) : all;
 			$body.html( mine.length
 				? '<div class="upw-tplp__grid">' + mine.map( mineCardHtml ).join( '' ) + '</div>'
-				: '<p class="upw-tplp__empty">' + esc( cfg.i18n.myEmpty ) + '</p>'
+				: '<p class="upw-tplp__empty">' + esc( all.length ? cfg.i18n.empty : cfg.i18n.myEmpty ) + '</p>'
 			);
 			return;
 		}
@@ -424,6 +460,7 @@
 	}
 
 	function close() {
+		if ( library ) { library.close(); return; }
 		if ( $overlay ) { $overlay.css( 'display', 'none' ); }
 	}
 
@@ -454,6 +491,26 @@
 		killNative();
 		setTimeout( killNative, 0 );
 		setTimeout( killNative, 400 );
+
+		// The builder has a Library window: be its Templates tab instead of a button of our own.
+		if ( window.upwLibrary ) {
+			library = window.upwLibrary.add( data, {
+				id: 'templates',
+				label: cfg.i18n.tab,
+				order: 20,
+				hint: cfg.i18n.hint,
+				placeholder: cfg.i18n.searchPlaceholder,
+				mount: buildTab,
+				show: function ( fresh ) {
+					renderToolbar();
+					if ( fresh ) { fetchData(); } // a template may have been saved since the last time
+				},
+				hide: closeLightbox,
+				search: function ( q ) { state.term = q; renderBody(); },
+				escape: closeLightbox
+			} );
+			if ( library ) { return; }
+		}
 
 		// Our own trigger — a distinct class so the native tooltip selector can't bind to it.
 		if ( ! $tools.find( '.upw-tpl-mine' ).length ) {

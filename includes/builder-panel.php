@@ -149,6 +149,8 @@ add_action( 'admin_enqueue_scripts', function ( $hook ) {
 		'canInstall' => current_user_can( 'manage_options' ),
 		'i18n'       => array(
 			'title'            => __( 'Template Library', 'fw' ),
+			'tab'              => __( 'Templates', 'fw' ),
+			'hint'             => __( 'Ready-made sections, columns and full pages. Insert one, then change its words and pictures.', 'fw' ),
 			'library'          => __( 'Library', 'fw' ),
 			'myTemplates'      => __( 'My Templates', 'fw' ),
 			'searchPlaceholder'=> __( 'Search templates…', 'fw' ),
