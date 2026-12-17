@@ -450,19 +450,32 @@ class FW_Template_Library_Import {
 		if ( is_wp_error( $tmp ) ) {
 			return $tmp;
 		}
-		$svg   = (bool) preg_match( '/\.svg$/i', $file );
-		$mimes = function ( $m ) use ( $svg ) {
+		$svg = (bool) preg_match( '/\.svg$/i', $file );
+		$zip = (bool) preg_match( '/\.' . FW_Template_Library_Package::FRAMES_EXT . '$/i', $file );
+		$why = $zip ? FW_Template_Library_Package::frames_error( $tmp ) : '';
+		if ( '' !== $why ) {
+			wp_delete_file( $tmp );
+			return new WP_Error( 'upk_frames', $why );
+		}
+		$mimes = function ( $m ) use ( $svg, $zip ) {
 			$m['webp'] = 'image/webp';
 			$m['avif'] = 'image/avif';
 			if ( $svg ) {
 				$m['svg'] = 'image/svg+xml';
 			}
+			if ( $zip ) {
+				$m['zip'] = 'application/zip'; // a network may not list it among its upload types
+			}
 			return $m;
 		};
-		$check = function ( $data, $path, $name ) use ( $svg ) {
+		$check = function ( $data, $path, $name ) use ( $svg, $zip ) {
 			if ( $svg && preg_match( '/\.svg$/i', $name ) ) {
 				$data['ext']  = 'svg';
 				$data['type'] = 'image/svg+xml';
+			}
+			if ( $zip && preg_match( '/\.zip$/i', $name ) ) {
+				$data['ext']  = 'zip';
+				$data['type'] = 'application/zip';
 			}
 			return $data;
 		};

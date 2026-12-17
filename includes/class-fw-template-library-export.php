@@ -645,7 +645,7 @@ class FW_Template_Library_Export {
 			return $s;
 		}
 
-		$ext = implode( '|', FW_Template_Library_Package::MEDIA_EXT );
+		$ext = implode( '|', FW_Template_Library_Package::MEDIA_EXT ) . '|' . FW_Template_Library_Package::FRAMES_EXT;
 		$seg = '(?:\\\\*/[^\s"\'()<>,;|?#&\\\\/]+)+';
 
 		// 1. Files of this site, with their full address.
@@ -664,6 +664,9 @@ class FW_Template_Library_Export {
 			$n    = preg_match( '~(\\\\*)/~', $m[0], $sl ) ? strlen( $sl[1] ) : 0;
 			$path = untrailingslashit( str_replace( '\\', '', $m[1] ) );
 			$q    = $m[2] ?? '';
+			if ( preg_match( '~/uploads/(?:sites/\d+/)?(?!sites/|unysonplus[/-]).*\.[a-z0-9]{2,5}$~i', $path ) ) {
+				$this->left_out( rawurldecode( $path ) );
+			}
 			if ( '' === $path && isset( $this->paths[ $q ] ) && '' !== $q ) {
 				return FW_Template_Library_Package::token( 'page', $this->paths[ $q ], $n );
 			}
@@ -762,18 +765,30 @@ class FW_Template_Library_Export {
 		return $this->ids[ $id ];
 	}
 
+	/** Say that a file stays behind because of its type. */
+	private function left_out( $path ) {
+		$this->warnings[] = sprintf( __( '%s was left out: a Starter Site carries pictures, videos, sounds and .zip files of animation frames only. Upload it again on the new site.', 'fw' ), wp_basename( $path ) );
+	}
+
 	private function add_file( $path ) {
 		$path = wp_normalize_path( $path );
 		if ( isset( $this->by_path[ $path ] ) ) {
 			return $this->by_path[ $path ];
 		}
 		$this->by_path[ $path ] = '';
-		$ext = strtolower( pathinfo( $path, PATHINFO_EXTENSION ) );
-		if ( ! in_array( $ext, FW_Template_Library_Package::MEDIA_EXT, true ) ) {
+		$ext  = strtolower( pathinfo( $path, PATHINFO_EXTENSION ) );
+		$zips = FW_Template_Library_Package::FRAMES_EXT === $ext;
+		if ( ! $zips && ! in_array( $ext, FW_Template_Library_Package::MEDIA_EXT, true ) ) {
+			$this->left_out( $path );
 			return '';
 		}
 		if ( ! is_file( $path ) || filesize( $path ) > FW_Template_Library_Package::MAX_MEDIA ) {
-			$this->warnings[] = sprintf( __( 'A picture is missing or too large, so it was left out: %s', 'fw' ), wp_basename( $path ) );
+			$this->warnings[] = sprintf( __( 'A file is missing or too large, so it was left out: %s', 'fw' ), wp_basename( $path ) );
+			return '';
+		}
+		$why = $zips ? FW_Template_Library_Package::frames_error( $path ) : '';
+		if ( '' !== $why ) {
+			$this->warnings[] = sprintf( __( '%1$s was left out: %2$s A .zip travels only when everything in it is a picture (frames of an animation).', 'fw' ), wp_basename( $path ), $why );
 			return '';
 		}
 		$stem = trim( preg_replace( '/[^A-Za-z0-9_-]+/', '-', remove_accents( pathinfo( $path, PATHINFO_FILENAME ) ) ), '-' );

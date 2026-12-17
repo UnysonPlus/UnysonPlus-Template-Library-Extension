@@ -6,7 +6,7 @@
  * Starter Site package: the .zip a Starter Site travels in.
  *
  * A package is DATA ONLY: a handful of known .json files plus a flat media/ folder of photos, videos
- * and sounds. No PHP, no CSS file, no JavaScript file is ever read from one, and nothing is unpacked:
+ * and sounds (and .zip files of animation frames, when every file inside is a picture). No PHP, no CSS file, no JavaScript file is ever read from one, and nothing is unpacked:
  * entries are read one by one after the whole list has been checked.
  *
  * Anything that differs from site to site (addresses, Media Library ids, page links, form / snippet /
@@ -29,6 +29,12 @@ class FW_Template_Library_Package {
 	const PARTS = array( 'manifest', 'pages', 'look', 'theme-builder', 'menus', 'forms', 'snippets', 'posts', 'media' );
 
 	const MEDIA_EXT = array( 'jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'svg', 'mp4', 'webm', 'mp3' );
+
+	/** An Image Sequence keeps its frames in one .zip; it travels only after frames_error() has looked inside. */
+	const FRAMES_EXT  = 'zip';
+	const MAX_FRAMES  = 600;
+	const MAX_FRAME   = 8388608;    // 8 MB a frame
+	const MAX_UNPACK  = 262144000;  // 250 MB of frames, unpacked
 
 	const MAX_ENTRIES = 1500;
 	const MAX_JSON    = 33554432;   // 32 MB a JSON file
@@ -105,7 +111,7 @@ class FW_Template_Library_Package {
 		}
 
 		$json  = implode( '|', array_map( 'preg_quote', self::PARTS ) );
-		$ext   = implode( '|', self::MEDIA_EXT );
+		$ext   = implode( '|', self::MEDIA_EXT ) . '|' . self::FRAMES_EXT;
 		$total = 0;
 		for ( $i = 0; $i < $n; $i++ ) {
 			$st   = $this->zip->statIndex( $i );
@@ -198,6 +204,60 @@ class FW_Template_Library_Package {
 		fclose( $in );  // phpcs:ignore WordPress.WP.AlternativeFunctions
 		fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 		return $tmp;
+	}
+
+	/**
+	 * Why a .zip is not a set of animation frames ('' = it is one, and may travel).
+	 *
+	 * Every file inside must be a picture, by name and by its first bytes.
+	 *
+	 * @param string $path
+	 * @return string
+	 */
+	public static function frames_error( $path ) {
+		$zip = class_exists( 'ZipArchive' ) ? new ZipArchive() : null;
+		if ( ! $zip || true !== $zip->open( $path ) ) {
+			return __( 'it is not a readable .zip.', 'fw' );
+		}
+		$why = self::frames_look( $zip );
+		$zip->close();
+		return $why;
+	}
+
+	private static function frames_look( ZipArchive $zip ) {
+		$large = __( 'its pictures are too many or too large.', 'fw' );
+		$count = 0;
+		$total = 0;
+		for ( $i = 0; $i < $zip->numFiles; $i++ ) { // phpcs:ignore WordPress.NamingConventions
+			$st   = $zip->statIndex( $i );
+			$name = str_replace( '\\', '/', (string) ( $st['name'] ?? '' ) );
+			$size = (int) ( $st['size'] ?? 0 );
+			if ( $i >= 3 * self::MAX_FRAMES ) {
+				return $large;
+			}
+			if ( '/' === substr( $name, -1 ) || preg_match( '#(^__MACOSX/|(^|/)(\.DS_Store|Thumbs\.db|desktop\.ini)$)#i', $name ) ) {
+				continue; // a folder, or what macOS / Windows leave behind
+			}
+			$odd = sprintf( __( 'it holds a file that is not a picture (%s).', 'fw' ), sanitize_text_field( wp_basename( $name ) ) );
+			if ( ! preg_match( '/\.(webp|jpe?g|png|avif)$/i', $name )
+				|| preg_match( '#(^/|^[a-z]:|(^|/)\.\.?(/|$)|\.(php\d?|phtml|phar|pht|cgi|pl|exe|js|html?)\.)#i', $name ) ) {
+				return $odd;
+			}
+			$count++;
+			$total += $size;
+			if ( $count > self::MAX_FRAMES || $size > self::MAX_FRAME || $total > self::MAX_UNPACK ) {
+				return $large;
+			}
+			$in   = $zip->getStream( $st['name'] );
+			$head = $in ? (string) fread( $in, 12 ) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions
+			if ( $in ) {
+				fclose( $in ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+			}
+			if ( ! preg_match( '/^(\xFF\xD8\xFF|\x89PNG\r\n\x1A\n|RIFF.{4}WEBP|.{4}ftyp(avif|avis|mif1))/s', $head ) ) {
+				return $odd;
+			}
+		}
+		return $count ? '' : __( 'it holds no pictures.', 'fw' );
 	}
 
 	public function close() {
