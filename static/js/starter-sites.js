@@ -179,6 +179,7 @@
 				el( 'div', {},
 					parts.length ? el( 'fieldset', {}, el( 'legend', {}, el( 'strong', {}, t.also ) ), parts ) : null,
 					exts.length ? el( 'fieldset', {}, el( 'legend', {}, el( 'strong', {}, t.needs ) ), exts ) : null,
+					r.elements && r.elements.length ? el( 'p', { 'class': 'description' }, fill( t.elements, r.elements.map( function ( x ) { return x.name + ' (' + x.size + ')'; } ).join( ', ' ) ) ) : null,
 					h.photos ? el( 'p', { 'class': 'description' }, fill( t.photos, h.photos ) ) : null
 				)
 			),

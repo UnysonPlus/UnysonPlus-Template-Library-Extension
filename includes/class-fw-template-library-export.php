@@ -491,6 +491,10 @@ class FW_Template_Library_Export {
 			if ( $s && preg_match_all( '#/extensions/([a-z0-9-]+)(?=/)#', wp_normalize_path( $s->get_declared_path() ) . '/', $m ) ) {
 				$this->used[ end( $m[1] ) ] = true;
 			}
+			// A download from the Shortcodes Library lives among the shortcodes, but may belong to another extension.
+			if ( $s && class_exists( 'FW_Shortcodes_Addons' ) && method_exists( 'FW_Shortcodes_Addons', 'needs' ) && FW_Shortcodes_Addons::is_addon( $s->get_declared_path() ) ) {
+				$this->used += array_fill_keys( array_keys( FW_Shortcodes_Addons::needs( $s->get_declared_path() )['extensions'] ), true );
+			}
 		}
 		if ( ! empty( $out['snippets'] ) ) {
 			$this->used['snippets'] = true;

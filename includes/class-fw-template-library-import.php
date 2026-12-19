@@ -82,6 +82,12 @@ class FW_Template_Library_Import {
 			);
 		}
 
+		// Elements it uses that are downloads from the Shortcodes Library and are not here: the import fetches them.
+		$elements = array();
+		foreach ( self::missing_elements( $pk ) as $slug => $e ) {
+			$elements[] = array( 'slug' => $slug, 'name' => $e['title'], 'size' => $e['size'] );
+		}
+
 		$notes = array();
 		$made  = (string) ( $m['requires']['unysonplus'] ?? '' );
 		if ( '' !== $made && version_compare( fw()->manifest->get_version(), $made, '<' ) ) {
@@ -112,10 +118,38 @@ class FW_Template_Library_Import {
 				'photos'   => count( $pk->media() ),
 			),
 			'extensions'  => $need,
+			'elements'    => $elements,
 			'notes'       => $notes,
 		);
 		$pk->close();
 		return $out;
+	}
+
+	/**
+	 * The Shortcodes Library elements a package uses and this site does not have. Read from the pages and the
+	 * other parts themselves, so it works for every package, however old.
+	 *
+	 * @param FW_Template_Library_Package $pk
+	 * @return array slug => array( title, size )
+	 */
+	private static function missing_elements( $pk ) {
+		if ( ! function_exists( 'upw_sc_lib_missing' ) ) {
+			// Loaded only in wp-admin otherwise; an AI app imports through the REST API.
+			$file = fw_ext( 'shortcodes' )->get_path( '/includes/library/installer.php' );
+			if ( is_file( $file ) ) {
+				require_once $file;
+			}
+			if ( ! function_exists( 'upw_sc_lib_missing' ) ) {
+				return array();
+			}
+		}
+		$tags = array();
+		foreach ( FW_Template_Library_Package::PARTS as $part ) {
+			if ( preg_match_all( '/\\\\*"shortcode\\\\*"\s*:\s*\\\\*"([a-z][a-z0-9_-]*)/', $pk->raw( $part ), $m ) ) {
+				$tags = array_merge( $tags, $m[1] );
+			}
+		}
+		return upw_sc_lib_missing( $tags );
 	}
 
 	/* ------------------------------------------------------------------ *
@@ -206,8 +240,9 @@ class FW_Template_Library_Import {
 				if ( $result ) {
 					$self->job['at']++;
 					$self->save();
-					if ( 'prepare' === $step && $self->job['reload'] ) {
-						break; // extensions just switched on load with the next request
+					if ( in_array( $step, array( 'prepare', 'elements' ), true ) && $self->job['reload'] ) {
+						$self->job['reload'] = false;
+						break; // extensions and elements just added load with the next request
 					}
 				}
 			}
@@ -252,7 +287,7 @@ class FW_Template_Library_Import {
 			'parts'      => $parts,
 			'extensions' => array_values( array_intersect( $exts, (array) ( $m['requires']['extensions'] ?? array() ) ) ),
 			'reload'     => false,
-			'steps'      => array( 'prepare', 'media', 'create', 'content', 'menus', 'look', 'layouts', 'finish' ),
+			'steps'      => array( 'prepare', 'elements', 'media', 'create', 'content', 'menus', 'look', 'layouts', 'finish' ),
 			'at'         => 0,
 			'cursor'     => 0,
 			'total'      => 0,
@@ -331,6 +366,7 @@ class FW_Template_Library_Import {
 	private function label() {
 		$labels = array(
 			'prepare' => __( 'Getting ready…', 'fw' ),
+			'elements' => __( 'Downloading the elements it uses…', 'fw' ),
 			'media'   => __( 'Adding the photos…', 'fw' ),
 			'create'  => __( 'Adding the pages…', 'fw' ),
 			'content' => __( 'Filling in the pages…', 'fw' ),
@@ -344,7 +380,7 @@ class FW_Template_Library_Import {
 
 	private function percent() {
 		// The photos are most of the work.
-		$from = array( 'prepare' => 0, 'media' => 2, 'create' => 55, 'content' => 62, 'menus' => 88, 'look' => 91, 'layouts' => 95, 'finish' => 98 );
+		$from = array( 'prepare' => 0, 'elements' => 1, 'media' => 4, 'create' => 55, 'content' => 62, 'menus' => 88, 'look' => 91, 'layouts' => 95, 'finish' => 98 );
 		$keys = array_keys( $from );
 		$step = $this->job['steps'][ $this->job['at'] ] ?? 'finish';
 		$i    = array_search( $step, $keys, true );
@@ -372,6 +408,35 @@ class FW_Template_Library_Import {
 			}
 		}
 		$this->job['cursor'] = 0;
+		return true;
+	}
+
+	/** The elements it uses that this site does not have, from the Shortcodes Library. */
+	private function step_elements( $stop ) {
+		if ( ! isset( $this->job['elements'] ) ) {
+			$this->job['elements'] = self::missing_elements( $this->pk );
+			$this->job['total']    = count( $this->job['elements'] );
+			$this->job['fetched']  = false;
+		}
+		while ( $this->job['elements'] ) {
+			$slug = key( $this->job['elements'] );
+			$e    = array_shift( $this->job['elements'] );
+			$this->job['cursor']++;
+			$this->save(); // before the download: if it dies here, the next request goes on with the rest
+			$r = upw_sc_lib_install( $slug );
+			if ( is_wp_error( $r ) ) {
+				/* translators: 1: element name, 2: reason */
+				$this->job['warnings'][] = sprintf( __( 'The element %1$s could not be downloaded (%2$s). Its place on the pages stays empty until you install it under Unyson+ › Shortcodes › Library.', 'fw' ), $e['title'], $r->get_error_message() );
+			} else {
+				$this->job['fetched'] = true;
+			}
+			if ( microtime( true ) > $stop ) {
+				return false;
+			}
+		}
+		$this->job['reload'] = $this->job['fetched'];
+		$this->job['cursor'] = 0;
+		$this->job['total']  = 0;
 		return true;
 	}
 

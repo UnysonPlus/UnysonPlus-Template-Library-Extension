@@ -215,6 +215,8 @@ class FW_Template_Library_Starter_Page {
 				'needs'       => __( 'It uses these extensions', 'fw' ),
 				'turnOn'      => __( 'Turn on %s', 'fw' ),
 				'notHere'     => __( '%s is not installed. Install it under Unyson+ → Extensions, or import without it.', 'fw' ),
+				/* translators: %s: element names */
+				'elements'    => __( 'It also downloads these elements from the Shortcodes Library: %s.', 'fw' ),
 				'also'        => __( 'Also import', 'fw' ),
 				'openExt'     => __( 'Open Extensions', 'fw' ),
 				'modeAdd'     => __( 'Add to this site', 'fw' ),
