@@ -96,6 +96,18 @@ class FW_Template_Library_Import {
 		if ( $look && ! FW_Template_Library_Package::theme_ready() ) {
 			$notes[] = __( 'Its look needs the Unyson+ theme, which is not the active theme here. Activate the theme first to import the look and the header & footer.', 'fw' );
 		}
+		$parts = FW_Template_Library_Package::data_parts();
+		foreach ( $pk->json( 'data' ) as $name => $data ) {
+			if ( ! is_string( $name ) || ! is_array( $data ) ) {
+				continue;
+			}
+			if ( isset( $parts[ $name ] ) ) {
+				$what    = is_callable( $parts[ $name ]['describe'] ) ? (string) call_user_func( $parts[ $name ]['describe'], $data ) : $parts[ $name ]['label'];
+				$notes[] = sprintf( __( 'It also brings %s, added with the pages.', 'fw' ), $what );
+			} else {
+				$notes[] = sprintf( __( 'It also brings content for an extension that is not active here (%s). Switch on the extensions it needs to bring it too.', 'fw' ), sanitize_text_field( $name ) );
+			}
+		}
 		if ( $has_code ) {
 			$notes[] = __( 'It contains custom code (JavaScript). Import it only if you trust where it came from.', 'fw' );
 		}
@@ -287,7 +299,7 @@ class FW_Template_Library_Import {
 			'parts'      => $parts,
 			'extensions' => array_values( array_intersect( $exts, (array) ( $m['requires']['extensions'] ?? array() ) ) ),
 			'reload'     => false,
-			'steps'      => array( 'prepare', 'elements', 'media', 'create', 'content', 'menus', 'look', 'layouts', 'finish' ),
+			'steps'      => array( 'prepare', 'elements', 'media', 'create', 'data', 'content', 'menus', 'look', 'layouts', 'finish' ),
 			'at'         => 0,
 			'cursor'     => 0,
 			'total'      => 0,
@@ -309,6 +321,7 @@ class FW_Template_Library_Import {
 				'options'  => array(), // option => array( before, after )
 				'places'   => array(), // menu location => array( before, after )
 				'trashed'  => array(), // sample posts sent to the Trash
+				'data'     => array(), // option => array( before, after ), written by an extension's data part
 			),
 		);
 	}
@@ -369,6 +382,7 @@ class FW_Template_Library_Import {
 			'elements' => __( 'Downloading the elements it uses…', 'fw' ),
 			'media'   => __( 'Adding the photos…', 'fw' ),
 			'create'  => __( 'Adding the pages…', 'fw' ),
+			'data'    => __( 'Adding the products and other data…', 'fw' ),
 			'content' => __( 'Filling in the pages…', 'fw' ),
 			'menus'   => __( 'Building the menus…', 'fw' ),
 			'look'    => __( 'Applying the look…', 'fw' ),
@@ -380,7 +394,7 @@ class FW_Template_Library_Import {
 
 	private function percent() {
 		// The photos are most of the work.
-		$from = array( 'prepare' => 0, 'elements' => 1, 'media' => 4, 'create' => 55, 'content' => 62, 'menus' => 88, 'look' => 91, 'layouts' => 95, 'finish' => 98 );
+		$from = array( 'prepare' => 0, 'elements' => 1, 'media' => 4, 'create' => 55, 'data' => 58, 'content' => 62, 'menus' => 88, 'look' => 91, 'layouts' => 95, 'finish' => 98 );
 		$keys = array_keys( $from );
 		$step = $this->job['steps'][ $this->job['at'] ] ?? 'finish';
 		$i    = array_search( $step, $keys, true );
@@ -479,6 +493,9 @@ class FW_Template_Library_Import {
 		}
 		if ( $this->wants_records() ) {
 			$take( $this->json( 'records' ) );
+		}
+		if ( $this->wants_data() ) {
+			$take( $this->json( 'data' ) );
 		}
 
 		$files = array_keys( array_intersect_key( $this->pk->media(), $need ) );
@@ -627,6 +644,64 @@ class FW_Template_Library_Import {
 				update_post_meta( $id, (string) $mk, wp_slash( $mv ) );
 			}
 			$this->job['map']['rec'][ $key ] = $id;
+			$this->save();
+		}
+		return true;
+	}
+
+	/** What extensions carry (a shop's products) comes with the pages that show it. */
+	private function wants_data() {
+		return ( $this->job['pages'] || $this->has( 'header' ) ) && $this->json( 'data' );
+	}
+
+	/** An extension's data, after the pages exist (it may point at them) and before they are filled. */
+	private function step_data() {
+		if ( ! $this->wants_data() ) {
+			return true;
+		}
+		$parts = FW_Template_Library_Package::data_parts();
+		$done  = (array) ( $this->job['data_done'] ?? array() );
+		foreach ( $this->json( 'data' ) as $name => $data ) {
+			if ( ! is_string( $name ) || ! is_array( $data ) || in_array( $name, $done, true ) ) {
+				continue;
+			}
+			// Marked first: a part that dies half way is not run twice.
+			$done[]                  = $name;
+			$this->job['data_done'] = $done;
+			$this->save();
+			if ( ! isset( $parts[ $name ] ) ) {
+				$this->job['warnings'][ 'data-' . $name ] = sprintf( __( 'Some content was left out (%s): the extension it belongs to is not active on this site.', 'fw' ), sanitize_text_field( $name ) );
+				continue;
+			}
+			$map = $this->job['map']['page'];
+			$r   = call_user_func( $parts[ $name ]['import'], $this->resolve( $data ), array(
+				'page_id' => function ( $key ) use ( $map ) {
+					return (int) ( $map[ (string) $key ] ?? 0 );
+				},
+				'status'  => $this->job['status'],
+			) );
+			if ( is_wp_error( $r ) ) {
+				$this->job['warnings'][ 'data-' . $name ] = sprintf( __( '%1$s could not be added: %2$s', 'fw' ), $parts[ $name ]['label'], $r->get_error_message() );
+				continue;
+			}
+			$r = is_array( $r ) ? $r : array();
+			foreach ( (array) ( $r['posts'] ?? array() ) as $pid ) {
+				if ( get_post( (int) $pid ) ) {
+					update_post_meta( (int) $pid, self::SOURCE_META, $this->id );
+					$this->job['record']['posts'][ (int) $pid ] = '';
+				}
+			}
+			foreach ( (array) ( $r['terms'] ?? array() ) as $tid => $tax ) {
+				$this->job['record']['terms'][ (int) $tid ] = (string) $tax;
+			}
+			foreach ( (array) ( $r['options'] ?? array() ) as $opt => $before ) {
+				if ( ! isset( $this->job['record']['data'][ $opt ] ) ) {
+					$this->job['record']['data'][ (string) $opt ] = array( $before, get_option( (string) $opt ) );
+				}
+			}
+			foreach ( (array) ( $r['warnings'] ?? array() ) as $w ) {
+				$this->job['warnings'][] = sanitize_text_field( (string) $w );
+			}
 			$this->save();
 		}
 		return true;
@@ -1153,6 +1228,12 @@ class FW_Template_Library_Import {
 			// phpcs:ignore Universal.Operators.StrictComparisons -- ids come back from the database as strings
 			if ( in_array( $name, array( 'show_on_front', 'page_on_front', 'page_for_posts' ), true ) && get_option( $name ) == $v[1] ) {
 				update_option( $name, $v[0] );
+			}
+		}
+		// What an extension's data part set (a shop's settings), unless it has been changed since.
+		foreach ( (array) ( $r['data'] ?? array() ) as $name => $v ) {
+			if ( maybe_serialize( get_option( $name ) ) === maybe_serialize( $v[1] ) ) {
+				false === $v[0] ? delete_option( $name ) : update_option( $name, $v[0] );
 			}
 		}
 		$places = get_nav_menu_locations();

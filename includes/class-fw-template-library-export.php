@@ -138,6 +138,28 @@ class FW_Template_Library_Export {
 			}
 		}
 
+		// What extensions carry beside the pages (a shop's products): only with pages that can show it.
+		$out['data'] = array();
+		if ( $this->pages ) {
+			foreach ( FW_Template_Library_Package::data_parts() as $name => $part ) {
+				$ctx  = array(
+					'page' => function ( $id ) {
+						return (string) ( $this->pages[ (int) $id ] ?? '' );
+					},
+					'need' => function ( $slug ) {
+						$this->used[ sanitize_key( $slug ) ] = true;
+					},
+				);
+				$data = call_user_func( $part['export'], $ctx );
+				if ( is_array( $data ) && $data ) {
+					$out['data'][ $name ] = $this->clean( $data );
+					if ( '' !== $part['extension'] ) {
+						$this->used[ $part['extension'] ] = true;
+					}
+				}
+			}
+		}
+
 		if ( ! array_filter( $out ) ) {
 			return new WP_Error( 'upk_empty', __( 'Nothing to export: choose at least one page or part.', 'fw' ) );
 		}
@@ -156,6 +178,7 @@ class FW_Template_Library_Export {
 			'forms'    => count( $out['forms'] ?? array() ),
 			'snippets' => count( $out['snippets'] ?? array() ),
 			'records'  => count( $out['records'] ?? array() ),
+			'data'     => array_keys( $out['data'] ?? array() ),
 			'layouts'  => count( $out['theme-builder'] ?? array() ),
 			'photos'   => count( $this->media ),
 			'look'     => ! empty( $out['look']['settings'] ),
@@ -714,6 +737,24 @@ class FW_Template_Library_Export {
 						break;
 					}
 				}
+			}
+		}
+
+		// Category ids an extension's element keeps (Products: "these categories") travel by their slug.
+		foreach ( FW_Template_Library_Package::data_parts() as $part ) {
+			foreach ( (array) ( $part['terms'][ $shortcode ] ?? array() ) as $att => $tax ) {
+				if ( ! isset( $atts[ $att ] ) || ! is_string( $tax ) ) {
+					continue;
+				}
+				$list  = is_array( $atts[ $att ] ) ? $atts[ $att ] : explode( ',', (string) $atts[ $att ] );
+				$token = array();
+				foreach ( $list as $tid ) {
+					$t = is_scalar( $tid ) && ctype_digit( trim( (string) $tid ) ) ? get_term( (int) $tid, $tax ) : null;
+					if ( $t && ! is_wp_error( $t ) && preg_match( '/^[A-Za-z0-9._-]+$/', $t->slug ) ) {
+						$token[] = FW_Template_Library_Package::token( 'term', $tax . '.' . $t->slug );
+					}
+				}
+				$atts[ $att ] = is_array( $atts[ $att ] ) ? $token : implode( ',', $token );
 			}
 		}
 

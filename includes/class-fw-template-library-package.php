@@ -17,6 +17,7 @@
  *   {{upk:page:about}}               address of a page (or post) in the package
  *   {{upk:home}}                     the site's home address, no trailing slash
  *   {{upk:form:x}} {{upk:snippet:x}} {{upk:menu:x}}   ids
+ *   {{upk:term:taxonomy.slug}}   a category's id, found by its slug (data parts make the categories first)
  *
  * Tokens hold no quotes or slashes, so they are safe at any depth of JSON inside JSON. {{upk1:…}} is the
  * same token found where "/" was written "\/" (the digit counts the backslashes).
@@ -26,7 +27,7 @@ class FW_Template_Library_Package {
 	const FORMAT = 1;
 
 	/** Files a package may hold beside media/. */
-	const PARTS = array( 'manifest', 'pages', 'look', 'theme-builder', 'menus', 'forms', 'snippets', 'posts', 'records', 'media' );
+	const PARTS = array( 'manifest', 'pages', 'look', 'theme-builder', 'menus', 'forms', 'snippets', 'posts', 'records', 'data', 'media' );
 
 	const MEDIA_EXT = array( 'jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'svg', 'mp4', 'webm', 'mp3' );
 
@@ -41,7 +42,7 @@ class FW_Template_Library_Package {
 	const MAX_MEDIA   = 134217728;  // 128 MB a media file
 	const MAX_TOTAL   = 1073741824; // 1 GB unpacked
 
-	const TOKEN = '~\{\{upk(\d?):(media|att|page|home|form|snippet|menu|rec)(?::([A-Za-z0-9._-]+))?(?:\|(\d+x\d+))?\}\}~';
+	const TOKEN = '~\{\{upk(\d?):(media|att|page|home|form|snippet|menu|rec|term)(?::([A-Za-z0-9._-]+))?(?:\|(\d+x\d+))?\}\}~';
 
 	/** @var ZipArchive */
 	private $zip;
@@ -333,6 +334,43 @@ class FW_Template_Library_Package {
 		return $out;
 	}
 
+	/**
+	 * What extensions add to a package beside pages (data.json): a shop's products, for instance.
+	 *
+	 *   add_filter( 'fw_starter_site_parts', function ( $parts ) {
+	 *       $parts['shop'] = array(
+	 *           'extension' => 'shop',                // marked as needed when the part has data
+	 *           'label'     => 'Shop products',
+	 *           'export'    => function ( array $ctx ) { … return $data; },   // [] = nothing to carry
+	 *           'import'    => function ( array $data, array $ctx ) { … },   // see below
+	 *           'describe'  => function ( array $data ) { return '6 products'; },  // optional
+	 *           'terms'     => array( 'shop_products' => array( 'categories' => 'fw_product_cat' ) ), // element settings that hold category ids
+	 *       );
+	 *       return $parts;
+	 *   } );
+	 *
+	 * export $ctx: { page: fn( $post_id ) => the page's key in this package, or '' ; need: fn( $slug ) marks
+	 * another extension as needed }. What it returns is made portable like any page (addresses and pictures
+	 * of the site become tokens; the pictures travel in media/).
+	 *
+	 * import gets the data with every token turned into this site's addresses, after the pages exist and
+	 * before they are filled. $ctx: { page_id: fn( $key ) => the new page's id, status: 'publish'|'draft' }.
+	 * It returns WP_Error, or what undo needs: { posts: [ ids it made ], terms: { id: taxonomy },
+	 * options: { name: value before }, warnings: [ text ] }.
+	 *
+	 * @return array name => settings
+	 */
+	public static function data_parts() {
+		$out = array();
+		foreach ( (array) apply_filters( 'fw_starter_site_parts', array() ) as $name => $p ) {
+			if ( ! is_string( $name ) || ! preg_match( '/^[a-z0-9_-]{1,30}$/', $name ) || ! is_array( $p ) || ! isset( $p['export'], $p['import'] ) || ! is_callable( $p['export'] ) || ! is_callable( $p['import'] ) ) {
+				continue;
+			}
+			$out[ $name ] = array_merge( array( 'extension' => '', 'label' => $name, 'describe' => null, 'terms' => array() ), $p );
+		}
+		return $out;
+	}
+
 	/* ------------------------------------------------------------------ *
 	 * Tokens
 	 * ------------------------------------------------------------------ */
@@ -416,6 +454,10 @@ class FW_Template_Library_Package {
 						}
 						$out = $urls[ $ck ];
 						break;
+					case 'term':
+						$dot = strpos( $key, '.' );
+						$t   = false !== $dot ? get_term_by( 'slug', substr( $key, $dot + 1 ), substr( $key, 0, $dot ) ) : null;
+						return $t && ! is_wp_error( $t ) ? (string) $t->term_id : '';
 					default:
 						$id = (int) ( $map[ $kind ][ $key ] ?? 0 );
 						return $id ? (string) $id : '';

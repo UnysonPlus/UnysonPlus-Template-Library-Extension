@@ -5,6 +5,14 @@
 /**
  * Changelog
  * ----
+ * 1.1.18 - Starter Sites can carry an extension's own records. A new fw_starter_site_parts
+ *         filter lets an extension add a part to a Starter Site: its export callback returns
+ *         the data to pack (with page keys and media tokens), its import callback brings it
+ *         in after the pages are made, and what it adds (posts, terms, options) is recorded so
+ *         Undo removes it. A new {{upk:term:taxonomy.slug}} token carries term ids in an
+ *         element's attributes (a parts' "terms" map names which ones). The Shop is the first
+ *         part: a template's products, categories, add-ons and shop settings come with it.
+ *
  * 1.1.14 - Global Templates in the Templates tab. My Templates now lists the site's
  *         Global Templates too (sections and columns saved with "Save as Global
  *         Template"), marked Global. Insert places a synced reference, Edit opens the
@@ -30,7 +38,7 @@ $manifest['description'] = __(
 	'fw'
 );
 
-$manifest['version']    = '1.1.17';
+$manifest['version']    = '1.1.18';
 $manifest['display']     = true;
 $manifest['standalone']  = true;
 $manifest['thumbnail']   = 'thumbnail.svg';
