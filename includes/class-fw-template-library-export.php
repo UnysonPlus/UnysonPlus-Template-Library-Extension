@@ -25,6 +25,8 @@ class FW_Template_Library_Export {
 	private $forms    = array(); // post id => key
 	private $snippets = array(); // post id => key
 	private $menus    = array(); // term id => key
+	private $records  = array(); // post type => array( post id => key ), see FW_Template_Library_Package::record_types()
+	private $rtypes   = null;
 	private $media    = array(); // file name in the zip => array( path, title, alt, caption )
 	private $by_path  = array(); // absolute path => file name in the zip
 	private $ids      = array(); // attachment id => file name in the zip ('' = not possible)
@@ -128,6 +130,14 @@ class FW_Template_Library_Export {
 		$out['snippets'] = array_values( $out['snippets'] );
 		$out['forms']    = array_values( $out['forms'] );
 
+		// What the pages and forms above point at by id (a booking form's rooms or courts).
+		$out['records'] = array();
+		foreach ( $this->records as $type => $ids ) {
+			foreach ( $ids as $id => $key ) {
+				$out['records'][] = $this->record_data( $type, $id, $key );
+			}
+		}
+
 		if ( ! array_filter( $out ) ) {
 			return new WP_Error( 'upk_empty', __( 'Nothing to export: choose at least one page or part.', 'fw' ) );
 		}
@@ -145,6 +155,7 @@ class FW_Template_Library_Export {
 			'menus'    => count( $out['menus'] ?? array() ),
 			'forms'    => count( $out['forms'] ?? array() ),
 			'snippets' => count( $out['snippets'] ?? array() ),
+			'records'  => count( $out['records'] ?? array() ),
 			'layouts'  => count( $out['theme-builder'] ?? array() ),
 			'photos'   => count( $this->media ),
 			'look'     => ! empty( $out['look']['settings'] ),
@@ -432,6 +443,72 @@ class FW_Template_Library_Export {
 		return array( 'key' => $key, 'title' => get_the_title( $id ) ) + $this->clean( $data );
 	}
 
+	/** One thing of a record type, with the meta that travels. */
+	private function record_data( $type, $id, $key ) {
+		$t = $this->record_types()[ $type ];
+		$p = get_post( $id );
+		if ( '' !== $t['extension'] ) {
+			$this->used[ $t['extension'] ] = true;
+		}
+		$meta = array();
+		foreach ( $t['meta'] as $mk ) {
+			$mv = get_post_meta( $id, $mk, true );
+			if ( '' === $mv || null === $mv || false === $mv ) {
+				continue;
+			}
+			if ( is_array( $mv ) ) {
+				foreach ( $t['private'] as $pk ) {
+					unset( $mv[ $pk ] );
+				}
+			}
+			$meta[ $mk ] = $this->clean( $mv );
+		}
+		return array_filter( array(
+			'type'    => $type,
+			'key'     => $key,
+			'title'   => $p->post_title,
+			'slug'    => $p->post_name,
+			'content' => (string) $this->clean( $p->post_content ),
+			'excerpt' => (string) $this->clean( $p->post_excerpt ),
+			'order'   => (int) $p->menu_order,
+			'meta'    => $meta,
+		), function ( $v ) {
+			return '' !== $v && array() !== $v && 0 !== $v;
+		} ) + array( 'type' => $type, 'key' => $key );
+	}
+
+	private function record_types() {
+		if ( null === $this->rtypes ) {
+			$this->rtypes = FW_Template_Library_Package::record_types();
+		}
+		return $this->rtypes;
+	}
+
+	/** The type a setting under this key points at (by one id, or by its keys), if it is one of those. */
+	private function record_type_for( $key, $how, $id = 0 ) {
+		foreach ( $this->record_types() as $type => $t ) {
+			if ( in_array( $key, $t[ $how ], true ) && ( ! $id || $this->is_record( $type, $id ) ) ) {
+				return $type;
+			}
+		}
+		return '';
+	}
+
+	private function is_record( $type, $id ) {
+		$p = get_post( (int) $id );
+		return $p && $type === $p->post_type && 'publish' === $p->post_status;
+	}
+
+	/** The token for one record, giving it a key the first time. */
+	private function record( $type, $id ) {
+		$taken = $this->records[ $type ] ?? array();
+		if ( ! isset( $taken[ $id ] ) ) {
+			$p                               = get_post( $id );
+			$this->records[ $type ][ $id ] = $this->key( '' !== $p->post_name ? $p->post_name : $p->post_title, $taken, 'item' );
+		}
+		return FW_Template_Library_Package::token( 'rec', $type . '.' . $this->records[ $type ][ $id ] );
+	}
+
 	/** Every element a builder tree uses. */
 	private function note_shortcodes( array $tree ) {
 		foreach ( $tree as $k => $v ) {
@@ -543,6 +620,19 @@ class FW_Template_Library_Export {
 			if ( isset( $v['shortcode'], $v['atts'] ) && is_array( $v['atts'] ) ) {
 				$v['atts'] = $this->element( (string) $v['shortcode'], $v['atts'] );
 			}
+			// A setting keyed by ids ({ "17": true, "18": true }): the keys become tokens; ids of anything else go.
+			$type = is_string( $key ) && '' !== $key ? $this->record_type_for( $key, 'keyed' ) : '';
+			if ( '' !== $type ) {
+				$keyed = array();
+				foreach ( $v as $k => $x ) {
+					if ( ! ctype_digit( (string) $k ) ) {
+						$keyed[ $k ] = $x;
+					} elseif ( $this->is_record( $type, (int) $k ) ) {
+						$keyed[ $this->record( $type, (int) $k ) ] = $x;
+					}
+				}
+				$v = $keyed;
+			}
 			foreach ( $v as $k => $x ) {
 				$v[ $k ] = $this->clean( $x, $k );
 			}
@@ -569,15 +659,40 @@ class FW_Template_Library_Export {
 			if ( 'builder_post_id' === $key ) {
 				return '';
 			}
+			$type = '' !== $key ? $this->record_type_for( $key, 'ids', $id ) : '';
+			if ( '' !== $type ) {
+				return $this->record( $type, $id );
+			}
 		}
 		if ( ! is_string( $v ) || '' === $v ) {
 			return $v;
+		}
+		// A form set up on a page keeps its fields as JSON text: read it when it holds a record's id.
+		if ( 'json' === $key && $this->mentions_records( $v ) ) {
+			$data = json_decode( $v, true );
+			if ( is_array( $data ) ) {
+				$json = wp_json_encode( $this->clean( $data ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+				if ( is_string( $json ) ) {
+					return $json;
+				}
+			}
 		}
 		// Form recipients stay home: on the new site the form goes to that site's admin address.
 		if ( in_array( $key, array( 'email_to', 'email_cc', 'email_bcc' ), true ) ) {
 			return '';
 		}
 		return $this->clean_string( $v );
+	}
+
+	private function mentions_records( $s ) {
+		foreach ( $this->record_types() as $t ) {
+			foreach ( array_merge( $t['ids'], $t['keyed'] ) as $k ) {
+				if ( false !== strpos( $s, '"' . $k . '":' ) ) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/** What only a certain element's settings hold. */

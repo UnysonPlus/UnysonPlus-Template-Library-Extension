@@ -26,7 +26,7 @@ class FW_Template_Library_Package {
 	const FORMAT = 1;
 
 	/** Files a package may hold beside media/. */
-	const PARTS = array( 'manifest', 'pages', 'look', 'theme-builder', 'menus', 'forms', 'snippets', 'posts', 'media' );
+	const PARTS = array( 'manifest', 'pages', 'look', 'theme-builder', 'menus', 'forms', 'snippets', 'posts', 'records', 'media' );
 
 	const MEDIA_EXT = array( 'jpg', 'jpeg', 'png', 'webp', 'gif', 'avif', 'svg', 'mp4', 'webm', 'mp3' );
 
@@ -41,7 +41,7 @@ class FW_Template_Library_Package {
 	const MAX_MEDIA   = 134217728;  // 128 MB a media file
 	const MAX_TOTAL   = 1073741824; // 1 GB unpacked
 
-	const TOKEN = '~\{\{upk(\d?):(media|att|page|home|form|snippet|menu)(?::([A-Za-z0-9._-]+))?(?:\|(\d+x\d+))?\}\}~';
+	const TOKEN = '~\{\{upk(\d?):(media|att|page|home|form|snippet|menu|rec)(?::([A-Za-z0-9._-]+))?(?:\|(\d+x\d+))?\}\}~';
 
 	/** @var ZipArchive */
 	private $zip;
@@ -299,6 +299,38 @@ class FW_Template_Library_Package {
 				wp_delete_file( $f );
 			}
 		}
+	}
+
+	/**
+	 * Other things a Starter Site carries because its pages or forms point at them by id: the Bookings
+	 * extension's bookables, for one. An extension adds its post type through the filter:
+	 *
+	 *   'fw_bookable' => array(
+	 *       'extension' => 'bookings',              // switched on by the import
+	 *       'meta'      => array( '_fw_bookable' ), // post meta that travels
+	 *       'private'   => array( 'notify_email' ), // keys inside that meta that stay home
+	 *       'ids'       => array( 'bookable' ),     // settings holding one id of this type
+	 *       'keyed'     => array( 'choose' ),       // settings keyed by ids of this type
+	 *       'sanitize'  => callable,                // run over each meta array on import
+	 *   )
+	 *
+	 * Only the ones something exported points at go in the package (records.json).
+	 *
+	 * @return array post type => settings
+	 */
+	public static function record_types() {
+		$out = array();
+		foreach ( (array) apply_filters( 'fw_starter_site_records', array() ) as $type => $t ) {
+			if ( ! is_string( $type ) || ! preg_match( '/^[a-z0-9_-]{1,20}$/', $type ) || ! is_array( $t ) || ! post_type_exists( $type ) ) {
+				continue;
+			}
+			$t = array_merge( array( 'extension' => '', 'meta' => array(), 'private' => array(), 'ids' => array(), 'keyed' => array(), 'sanitize' => null ), $t );
+			foreach ( array( 'meta', 'private', 'ids', 'keyed' ) as $k ) {
+				$t[ $k ] = array_values( array_filter( (array) $t[ $k ], 'is_string' ) );
+			}
+			$out[ $type ] = $t;
+		}
+		return $out;
 	}
 
 	/* ------------------------------------------------------------------ *

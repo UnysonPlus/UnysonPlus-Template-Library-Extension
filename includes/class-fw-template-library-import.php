@@ -291,7 +291,7 @@ class FW_Template_Library_Import {
 			'at'         => 0,
 			'cursor'     => 0,
 			'total'      => 0,
-			'map'        => array( 'media' => array(), 'page' => array(), 'form' => array(), 'snippet' => array(), 'menu' => array() ),
+			'map'        => array( 'media' => array(), 'page' => array(), 'form' => array(), 'snippet' => array(), 'menu' => array(), 'rec' => array() ),
 			'warnings'   => array(),
 			// Everything undo needs.
 			'record'     => array(
@@ -477,6 +477,9 @@ class FW_Template_Library_Import {
 		if ( $this->has( 'forms' ) ) {
 			$take( $this->json( 'forms' ) );
 		}
+		if ( $this->wants_records() ) {
+			$take( $this->json( 'records' ) );
+		}
 
 		$files = array_keys( array_intersect_key( $this->pk->media(), $need ) );
 		$this->job['total'] = count( $files );
@@ -587,12 +590,62 @@ class FW_Template_Library_Import {
 		return $out;
 	}
 
+	/** Records (a booking form's rooms or courts) come along with whatever can point at them. */
+	private function wants_records() {
+		return ( $this->job['pages'] || $this->has( 'forms' ) || $this->has( 'header' ) ) && $this->json( 'records' );
+	}
+
+	/** @return true|WP_Error */
+	private function create_records() {
+		$types = FW_Template_Library_Package::record_types();
+		foreach ( $this->json( 'records' ) as $r ) {
+			$type = is_array( $r ) ? (string) ( $r['type'] ?? '' ) : '';
+			$key  = $type . '.' . (string) ( $r['key'] ?? '' );
+			if ( '' === $type || empty( $r['key'] ) || isset( $this->job['map']['rec'][ $key ] ) ) {
+				continue;
+			}
+			if ( ! isset( $types[ $type ] ) ) {
+				$this->job['warnings'][ 'rec-' . $type ] = sprintf( __( 'Some %s were left out: the extension they belong to is not active on this site.', 'fw' ), sanitize_text_field( $type ) );
+				continue;
+			}
+			$t  = $types[ $type ];
+			$id = $this->insert( $type, $r, 'publish' );
+			if ( is_wp_error( $id ) ) {
+				return $id;
+			}
+			if ( ! empty( $r['content'] ) && is_string( $r['content'] ) ) {
+				wp_update_post( wp_slash( array( 'ID' => $id, 'post_content' => wp_kses_post( $this->resolve( $r['content'] ) ) ) ) );
+			}
+			foreach ( is_array( $r['meta'] ?? null ) ? $r['meta'] : array() as $mk => $mv ) {
+				if ( ! in_array( (string) $mk, $t['meta'], true ) ) {
+					continue; // only the meta its extension said travels
+				}
+				$mv = $this->resolve( $mv );
+				if ( is_array( $mv ) && is_callable( $t['sanitize'] ) ) {
+					$mv = call_user_func( $t['sanitize'], $mv );
+				}
+				update_post_meta( $id, (string) $mk, wp_slash( $mv ) );
+			}
+			$this->job['map']['rec'][ $key ] = $id;
+			$this->save();
+		}
+		return true;
+	}
+
 	private function wants_snippets() {
 		return post_type_exists( 'snippet' ) && ( $this->job['pages'] || $this->has( 'header' ) || $this->has( 'posts' ) );
 	}
 
 	/** Empty pages, posts, snippets and menus first, so every link between them has an address to go to. */
 	private function step_create() {
+		// Records first: the forms below, and the pages filled later, point at them.
+		if ( $this->wants_records() ) {
+			$r = $this->create_records();
+			if ( is_wp_error( $r ) ) {
+				return $r;
+			}
+		}
+
 		// Pages: parents before their children.
 		$pages = $this->chosen_pages();
 		$keys  = array_column( $pages, 'key' );
