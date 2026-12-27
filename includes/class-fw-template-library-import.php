@@ -694,6 +694,10 @@ class FW_Template_Library_Import {
 			foreach ( (array) ( $r['terms'] ?? array() ) as $tid => $tax ) {
 				$this->job['record']['terms'][ (int) $tid ] = (string) $tax;
 			}
+			// "type.slug" => id of what it brought in (a renamed product too), for the pages' post tokens.
+			foreach ( (array) ( $r['map'] ?? array() ) as $ref => $pid ) {
+				$this->job['map']['post'][ (string) $ref ] = (int) $pid;
+			}
 			foreach ( (array) ( $r['options'] ?? array() ) as $opt => $before ) {
 				if ( ! isset( $this->job['record']['data'][ $opt ] ) ) {
 					$this->job['record']['data'][ (string) $opt ] = array( $before, get_option( (string) $opt ) );

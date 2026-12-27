@@ -42,7 +42,7 @@ class FW_Template_Library_Package {
 	const MAX_MEDIA   = 134217728;  // 128 MB a media file
 	const MAX_TOTAL   = 1073741824; // 1 GB unpacked
 
-	const TOKEN = '~\{\{upk(\d?):(media|att|page|home|form|snippet|menu|rec|term)(?::([A-Za-z0-9._-]+))?(?:\|(\d+x\d+))?\}\}~';
+	const TOKEN = '~\{\{upk(\d?):(media|att|page|home|form|snippet|menu|rec|term|post)(?::([A-Za-z0-9._-]+))?(?:\|(\d+x\d+))?\}\}~';
 
 	/** @var ZipArchive */
 	private $zip;
@@ -458,6 +458,15 @@ class FW_Template_Library_Package {
 						$dot = strpos( $key, '.' );
 						$t   = false !== $dot ? get_term_by( 'slug', substr( $key, $dot + 1 ), substr( $key, 0, $dot ) ) : null;
 						return $t && ! is_wp_error( $t ) ? (string) $t->term_id : '';
+					case 'post':
+						// "type.slug": the id the part that brought it in reported, else the post with that slug here.
+						$id = (int) ( $map['post'][ $key ] ?? 0 );
+						$dot = strpos( $key, '.' );
+						if ( ! $id && false !== $dot ) {
+							$p  = get_page_by_path( substr( $key, $dot + 1 ), OBJECT, substr( $key, 0, $dot ) );
+							$id = $p ? (int) $p->ID : 0;
+						}
+						return $id ? (string) $id : '';
 					default:
 						$id = (int) ( $map[ $kind ][ $key ] ?? 0 );
 						return $id ? (string) $id : '';

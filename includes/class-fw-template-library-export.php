@@ -758,6 +758,24 @@ class FW_Template_Library_Export {
 			}
 		}
 
+		// Post ids an extension's element keeps (Product Form: "these products") travel by type and slug.
+		foreach ( FW_Template_Library_Package::data_parts() as $part ) {
+			foreach ( (array) ( $part['posts'][ $shortcode ] ?? array() ) as $att => $type ) {
+				if ( ! isset( $atts[ $att ] ) || ! is_string( $type ) ) {
+					continue;
+				}
+				$list  = is_array( $atts[ $att ] ) ? $atts[ $att ] : explode( ',', (string) $atts[ $att ] );
+				$token = array();
+				foreach ( $list as $pid ) {
+					$p = is_scalar( $pid ) && ctype_digit( trim( (string) $pid ) ) ? get_post( (int) $pid ) : null;
+					if ( $p && $type === $p->post_type && preg_match( '/^[A-Za-z0-9._-]+$/', $p->post_name ) ) {
+						$token[] = FW_Template_Library_Package::token( 'post', $type . '.' . $p->post_name );
+					}
+				}
+				$atts[ $att ] = is_array( $atts[ $att ] ) ? $token : implode( ',', $token );
+			}
+		}
+
 		// A form set up on the page itself: who gets the entries, and the services they go to, stay home.
 		if ( 'contact_form' === $shortcode ) {
 			foreach ( array_keys( $atts ) as $k ) {
